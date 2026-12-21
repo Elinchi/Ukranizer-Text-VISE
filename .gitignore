@@ -2,3 +2,4 @@
 *.bin
 *.tsv
 ua-text.ini
+/out

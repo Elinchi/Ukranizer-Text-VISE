@@ -446,6 +446,68 @@ fn mark() {
     log(vise::LOG_INFO, "ua-text: marked the text on screen (marked.tsv)");
 }
 
+/// Puts our detour in front of an existing `jmp rel32` hook at `target`: a stub within ±2 GiB holds an
+/// absolute jump to `find_entry`, the function's first five bytes become a jump to that stub, and the old
+/// jump destination becomes the "original" our detour calls.
+unsafe fn chain(target: usize, next: usize) -> Result<(), &'static str> {
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEM_FREE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READWRITE, VirtualAlloc,
+        VirtualProtect, VirtualQuery,
+    };
+    if target % 8 > 3 {
+        return Err("text finder start not patchable");
+    }
+    // Find free memory near the target for the stub.
+    let mut stub: *mut u8 = std::ptr::null_mut();
+    let lo = target.saturating_sub(0x7000_0000);
+    let mut at = (target & !0xffff).saturating_sub(0x10000);
+    while at > lo && stub.is_null() {
+        let mut mbi: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { VirtualQuery(at as *const c_void, &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
+            break;
+        }
+        if mbi.State == MEM_FREE {
+            let p = unsafe { VirtualAlloc(at as *const c_void, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) };
+            if !p.is_null() {
+                stub = p.cast();
+                break;
+            }
+        }
+        at = (mbi.AllocationBase as usize).saturating_sub(0x10000) & !0xffff;
+    }
+    if stub.is_null() {
+        return Err("no memory near the text finder for the hook stub");
+    }
+    // jmp [rip+0]; dq find_entry
+    let code: [u8; 6] = [0xFF, 0x25, 0, 0, 0, 0];
+    unsafe {
+        std::ptr::copy_nonoverlapping(code.as_ptr(), stub, 6);
+        std::ptr::write_unaligned(stub.add(6) as *mut u64, find_entry as *const () as u64);
+    }
+    let rel = stub as i64 - (target as i64 + 5);
+    if rel < i32::MIN as i64 || rel > i32::MAX as i64 {
+        return Err("hook stub out of jump range");
+    }
+    // Publish the original before the jump goes live.
+    ORIGINAL_FIND.store(next, Ordering::Release);
+    let word = (target & !7) as *mut u64;
+    let shift = (target % 8) * 8;
+    let mut old = 0;
+    unsafe {
+        if VirtualProtect(word.cast(), 16, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            return Err("cannot unprotect the text finder");
+        }
+        let cur = std::ptr::read_volatile(word);
+        let patch: u64 = 0xE9 | ((rel as u32 as u64) << 8); // 5 bytes: E9 + rel32
+        let mask: u64 = 0xff_ffff_ffff << shift;
+        let new = (cur & !mask) | (patch << shift);
+        std::sync::atomic::AtomicU64::from_ptr(word).store(new, Ordering::SeqCst);
+        VirtualProtect(word.cast(), 16, old, &mut old);
+    }
+    log(vise::LOG_INFO, &format!("ua-text: chained in front of the existing finder hook (stub {:#x})", stub as usize));
+    Ok(())
+}
+
 // ---- entry point -------------------------------------------------------------------------------
 
 fn init(host: &'static HostApi) -> Result<usize, &'static str> {
@@ -491,10 +553,29 @@ fn init(host: &'static HostApi) -> Result<usize, &'static str> {
     // detour is never reached because registration has not finished.
     // SAFETY: the descriptor and `original` live for the call.
     let st = unsafe { (host.register_hook)(host.ctx, &desc, &mut hook) };
-    if st != vise::OK {
-        return Err(if st == vise::ERR_NOT_FOUND { "text finder not found: unsupported game build" } else { "hooking the text finder failed" });
+    if st == vise::OK {
+        ORIGINAL_FIND.store(original as usize, Ordering::Release);
+    } else {
+        // VISE's own game UI hooks this finder first (its text label overrides): the function then starts
+        // with VISE's jump. Chain in front of it: our detour calls VISE's, which calls the game's.
+        let target = img.base_address as usize + FIND_ENTRY as usize;
+        // SAFETY: the start of a function inside the matched image.
+        let head = unsafe { std::slice::from_raw_parts(target as *const u8, 16) };
+        let hex: String = head.iter().map(|b| format!("{b:02x} ")).collect();
+        log(vise::LOG_INFO, &format!("ua-text: register_hook returned {st}; finder starts with {hex}"));
+        // `jmp rel32` (E9) or `jmp [rip+0]; dq address` (FF 25 00 00 00 00), as VISE writes it.
+        let next = if head[0] == 0xE9 {
+            (target as i64 + 5 + i32::from_le_bytes(head[1..5].try_into().unwrap()) as i64) as usize
+        } else if head[..6] == [0xFF, 0x25, 0, 0, 0, 0] {
+            u64::from_le_bytes(head[6..14].try_into().unwrap()) as usize
+        } else {
+            return Err("text finder not found: unsupported game build");
+        };
+        let (base, size) = (img.base_address as usize, img.image_size as usize);
+        log(vise::LOG_INFO, &format!("ua-text: finder already hooked, jump to {next:#x} ({}); chaining in front", if next >= base && next < base + size { "inside the game image" } else { "outside the game image" }));
+        // SAFETY: the jump at the function start is replaced by ours atomically; `next` stays callable.
+        unsafe { chain(target, next)? };
     }
-    ORIGINAL_FIND.store(original as usize, Ordering::Release);
     if cap("pause_menu") {
         register_entry(0);
         register_entry(1);
