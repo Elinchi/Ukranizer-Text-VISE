@@ -24,16 +24,30 @@
 ## Що потрібно
 
 - PC-порт гри, на якому працює VISE (VODKA, LarpCity / LARP тощо).
-- [VISE](https://github.com/letilav0/VISE/releases) v0.9.5 або новіший.
-- Файл перекладу `uk.bin` — посилання на завантаження: _(буде додано)_.
+
+## Завантаження
+
+**[⬇ Завантажити українізатор (Google Drive, ~21 МБ)](https://drive.google.com/file/d/1J5BraKn85balBJiQjFWeOSUoXxlzf8c9/view?usp=drivesdk)**
+
+В архіві вже все потрібне: [VISE](https://github.com/letilav0/VISE) 0.9.5, плагін `ua_text.asi`, файл перекладу
+`uk.bin` і детальна інструкція `README.txt`.
 
 ## Встановлення
 
-1. Встанови VISE за його інструкцією для свого порту.
-2. Завантаж `ua_text.asi` зі сторінки [Releases](../../releases) і поклади в теку `plugins` VISE:
-   `<тека VISE>/plugins/ua_text.asi`.
-3. Завантаж `uk.bin` і поклади **поруч із** `ua_text.asi` (у ту саму теку `plugins`).
-4. Запусти гру. У лозі VISE має з'явитися рядок `ua-text: … strings loaded`.
+1. Розпакуй архів.
+2. Знайди теку, де лежить **`vodka.exe`** (або `larp.exe` для LARP) — програма, якою ти запускаєш гру.
+   Це **не** тека з файлами самої гри (`game_scarlett_master.exe`): VODKA може стояти будь-де.
+3. Скопіюй **весь вміст** теки `copy-next-to-vodka.exe` з архіву поруч із `vodka.exe`. Має вийти:
+   ```
+   <тека VODKA>\vodka.exe
+   <тека VODKA>\xinput1_4.dll, vise_core.dll, ViceHook.dll, profiles\
+   <тека VODKA>\plugins\ua_text.asi
+   <тека VODKA>\plugins\uk.bin
+   ```
+4. **Linux / Steam Deck (Proton):** додай до запуску `WINEDLLOVERRIDES="xinput1_4=n,b"`.
+5. Запусти гру. У файлі `vise.log` поруч із `vodka.exe` має з'явитися рядок `ua-text: … strings loaded`.
+
+Вже маєш VISE? Тоді достатньо покласти `ua_text.asi` і `uk.bin` разом у його теку `plugins`.
 
 Якщо у твоєму порті вже є вбудований українізатор (наприклад, `LARP_UA_TEXT` у збірках VODKA з нашими патчами),
 вимкни його, щоб вони не конфліктували.
