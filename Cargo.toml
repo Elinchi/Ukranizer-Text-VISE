@@ -1,0 +1,22 @@
+[package]
+name = "ua-text"
+version = "0.1.0"
+edition = "2024"
+description = "Ukrainian text for the PC ports: a VISE plugin that shows Ukrainian strings by label hash"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Memory",
+    "Win32_System_LibraryLoader",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+codegen-units = 1
