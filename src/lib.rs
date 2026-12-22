@@ -32,9 +32,7 @@ const ORIGINAL: u8 = 0;
 const UK: u8 = 1;
 const DUAL: u8 = 2;
 
-const VK_F7: u32 = 0x76;
 const VK_F8: u32 = 0x77;
-const MOD_SHIFT: u32 = 1; // VISE key modifiers: bit 0 = Shift
 
 type FindEntry = unsafe extern "system" fn(*mut u8, u32, u32, *mut u8) -> *mut u8;
 type GetString = unsafe extern "system" fn(*mut u8, u32, *mut u8) -> u8;
@@ -53,7 +51,6 @@ static PATCHING: Mutex<()> = Mutex::new(());
 static DUALS: Mutex<Option<HashMap<u32, CString>>> = Mutex::new(None);
 static ENTRIES: Mutex<Option<HashMap<usize, u32>>> = Mutex::new(None);
 static SHOWN: Mutex<Option<HashMap<u32, (Instant, CString, bool)>>> = Mutex::new(None);
-static MENU: Mutex<[Handle; 2]> = Mutex::new([Handle { id: 0, generation: 0 }; 2]);
 const SHOWN_MAX: usize = 50_000;
 const MARK_WINDOW: Duration = Duration::from_secs(4);
 const MARK_DIALOGUE: usize = 3;
@@ -178,82 +175,74 @@ fn set_subtitles(v: u8) {
     }
 }
 
-// ---- pause menu entries ------------------------------------------------------------------------
+// ---- the Mods page (scripts/ua_text.luau) -------------------------------------------------------
+// The settings live on VISE's shared Mods page (F7 / LB + RB), drawn by a small Luau script with
+// VISE's UI kit. The script and this plugin talk over the host event bus:
+//   script -> plugin  "ua_text.set"   {"interface":0|1,"subtitles":0|1|2}   (either key may be missing)
+//   script -> plugin  "ua_text.get"   (no payload)
+//   plugin -> script  "ua_text.state" {"interface":..,"subtitles":..}
 
-fn interface_label() -> &'static str {
-    match INTERFACE.load(Ordering::Acquire) {
-        ORIGINAL => "Українізатор: інтерфейс — оригінал",
-        _ => "Українізатор: інтерфейс — українська",
+fn view_str<'a>(v: StrView) -> &'a str {
+    if v.data.is_null() || v.len == 0 {
+        return "";
     }
+    // SAFETY: VISE passes a UTF-8 view valid for the callback.
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(v.data, v.len) }).unwrap_or("")
 }
 
-fn subtitles_label() -> &'static str {
-    match SUBTITLES.load(Ordering::Acquire) {
-        ORIGINAL => "Українізатор: субтитри — оригінал",
-        UK => "Українізатор: субтитри — українська",
-        _ => "Українізатор: субтитри — обидві",
-    }
+/// The small integer after `"key":` in a flat JSON object.
+fn json_u8(json: &str, key: &str) -> Option<u8> {
+    let at = json.find(&format!("\"{key}\""))? + key.len() + 2;
+    let rest = json[at..].trim_start().strip_prefix(':')?.trim_start();
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
 }
 
-fn register_entry(slot: usize) {
+fn emit_state() {
     let Some(h) = host() else { return };
-    let label = if slot == 0 { interface_label() } else { subtitles_label() };
-    let desc = vise::PauseEntryDesc {
-        size: std::mem::size_of::<vise::PauseEntryDesc>() as u32,
-        flags: 0,
-        label: StrView::of(label),
-        on_select: on_menu_select,
-        on_command: None,
-        user: slot as *mut c_void,
-        icon_kind: 0,
-        icon_index: 0,
-        icon_key: 0,
-    };
-    let mut menu = MENU.lock().unwrap_or_else(|e| e.into_inner());
-    if menu[slot].id != 0 {
-        // SAFETY: our own handle.
-        unsafe { (h.unregister_pause_entry)(h.ctx, menu[slot]) };
-    }
-    let mut handle = Handle::default();
-    // SAFETY: the descriptor lives for the call; the label is a static string.
-    let st = unsafe { (h.register_pause_entry)(h.ctx, &desc, &mut handle) };
-    menu[slot] = if st == vise::OK { handle } else { Handle::default() };
-    if st != vise::OK {
-        drop(menu);
-        log(vise::LOG_WARN, &format!("ua-text: pause menu entry not added ({st})"));
-    }
+    let json = format!(
+        "{{\"interface\":{},\"subtitles\":{}}}",
+        INTERFACE.load(Ordering::Acquire),
+        SUBTITLES.load(Ordering::Acquire)
+    );
+    // SAFETY: host function with its own context; deferred so it is safe inside another delivery.
+    unsafe { (h.emit_event)(h.ctx, StrView::tmp("ua_text.state"), StrView::tmp(&json), vise::EMIT_DEFERRED | vise::EMIT_EXCLUDE_SELF) };
 }
 
-unsafe extern "C" fn on_menu_select(user: *mut c_void, _entry: Handle) -> i32 {
-    if user as usize == 0 {
-        INTERFACE.store(if INTERFACE.load(Ordering::Acquire) == UK { ORIGINAL } else { UK }, Ordering::Release);
-    } else {
-        set_subtitles((SUBTITLES.load(Ordering::Acquire) + 1) % 3);
-    }
-    save_modes();
-    register_entry(user as usize); // the label shows the new mode
-    1
-}
-
-// ---- hot keys ----------------------------------------------------------------------------------
-
-unsafe extern "C" fn on_key(_user: *mut c_void, vk: u32, down: i32, mods: u32) {
-    if down == 0 {
-        return;
-    }
-    match vk {
-        VK_F7 if mods & MOD_SHIFT != 0 => {
-            INTERFACE.store(if INTERFACE.load(Ordering::Acquire) == UK { ORIGINAL } else { UK }, Ordering::Release);
+unsafe extern "C" fn on_event(_user: *mut c_void, name: StrView, payload: StrView) {
+    match view_str(name) {
+        "ua_text.set" => {
+            let json = view_str(payload);
+            if let Some(v) = json_u8(json, "interface") {
+                INTERFACE.store(v.min(UK), Ordering::Release);
+            }
+            if let Some(v) = json_u8(json, "subtitles") {
+                set_subtitles(v.min(DUAL));
+            }
             save_modes();
-            register_entry(0);
+            emit_state();
         }
-        VK_F7 => {
-            set_subtitles((SUBTITLES.load(Ordering::Acquire) + 1) % 3);
-            save_modes();
-            register_entry(1);
-        }
-        VK_F8 => mark(),
+        "ua_text.get" => emit_state(),
         _ => {}
+    }
+}
+
+fn subscribe(host: &'static HostApi) {
+    for name in ["ua_text.set", "ua_text.get"] {
+        let mut handle = Handle::default();
+        // SAFETY: a static callback and name.
+        let st = unsafe { (host.subscribe_event)(host.ctx, StrView::of(name), on_event, std::ptr::null_mut(), &mut handle) };
+        if st != vise::OK {
+            log(vise::LOG_WARN, &format!("ua-text: cannot listen for {name} ({st}); the Mods page will not work"));
+        }
+    }
+}
+
+// ---- hot key -----------------------------------------------------------------------------------
+
+unsafe extern "C" fn on_key(_user: *mut c_void, vk: u32, down: i32, _mods: u32) {
+    if down != 0 && vk == VK_F8 {
+        mark();
     }
 }
 
@@ -576,10 +565,8 @@ fn init(host: &'static HostApi) -> Result<usize, &'static str> {
         // SAFETY: the jump at the function start is replaced by ours atomically; `next` stays callable.
         unsafe { chain(target, next)? };
     }
-    if cap("pause_menu") {
-        register_entry(0);
-        register_entry(1);
-    }
+    subscribe(host);
+    emit_state();
     let mut key = Handle::default();
     // SAFETY: a static callback.
     unsafe { (host.register_key)(host.ctx, on_key, std::ptr::null_mut(), &mut key) };
@@ -603,7 +590,7 @@ pub unsafe extern "C" fn vise_plugin_init(host: *const HostApi, info: *mut vise:
     HOST.store(host as *const HostApi as usize, Ordering::Release);
     match init(host) {
         Ok(n) => {
-            log(vise::LOG_INFO, &format!("ua-text: {n} strings loaded (F7 subtitles, Shift+F7 interface, F8 mark; pause menu entries)"));
+            log(vise::LOG_INFO, &format!("ua-text: {n} strings loaded (settings on the Mods page, F7 / LB + RB; F8 marks a line)"));
             vise::OK
         }
         Err(e) => {

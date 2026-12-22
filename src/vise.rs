@@ -8,6 +8,8 @@ pub const ABI_MAJOR: u16 = 1;
 pub const ABI_MINOR: u16 = 6; // hooks (1.6) and pause entries (1.5) are all this needs
 
 pub type Status = i32;
+pub const EMIT_DEFERRED: u32 = 1;
+pub const EMIT_EXCLUDE_SELF: u32 = 2;
 pub const OK: Status = 0;
 pub const ERR_NOT_SUPPORTED: Status = 3;
 pub const ERR_NOT_FOUND: Status = 6;
@@ -42,6 +44,7 @@ pub struct Handle {
 
 pub type TickFn = unsafe extern "C" fn(*mut c_void, f64);
 pub type KeyFn = unsafe extern "C" fn(*mut c_void, u32, i32, u32);
+pub type EventFn = unsafe extern "C" fn(*mut c_void, StrView, StrView);
 pub type PauseSelectFn = unsafe extern "C" fn(*mut c_void, Handle) -> i32;
 pub type PauseCommandFn = unsafe extern "C" fn(*mut c_void, Handle, *const c_void) -> i32;
 type Any = *const c_void;
@@ -97,9 +100,9 @@ pub struct HostApi {
     pub resolve_native_name: Any,
     pub is_menu_open: Any,
     pub target_image: unsafe extern "C" fn(*mut c_void, *mut TargetImageInfo) -> Status,
-    pub subscribe_event: Any,
+    pub subscribe_event: unsafe extern "C" fn(*mut c_void, StrView, EventFn, *mut c_void, *mut Handle) -> Status,
     pub unsubscribe_event: Any,
-    pub emit_event: Any,
+    pub emit_event: unsafe extern "C" fn(*mut c_void, StrView, StrView, u32) -> Status,
     pub register_script: Any,
     pub unregister_script: Any,
     pub script_wait: Any,
