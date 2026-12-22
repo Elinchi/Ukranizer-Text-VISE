@@ -2,25 +2,27 @@
 -- Українізатор: settings on VISE's shared Mods page (F7 / LB + RB).
 -- The plugin (plugins/ua_text.asi) does the translating; this script only draws the page and
 -- passes the choices to it over the event bus ("ua_text.set" / "ua_text.get" / "ua_text.state").
+-- Labels are English: the UI kit's font atlas (VISE core/src/kit_atlas.cpp) has Latin glyphs only,
+-- so Cyrillic would show as "?".
 
 local UI = require("ui_kit")
 
-local SUBTITLES = { "Оригінал", "Українська", "Обидві мови" }
+local SUBTITLES = { "Original", "Ukrainian", "Both" }
 
-local menu = UI.menu("Українізатор", {
-    UI.toggle("Інтерфейс українською", true, function(on)
+local menu = UI.menu("Ukrainizer", {
+    UI.toggle("Ukrainian interface", true, function(on)
         vise.events.emit("ua_text.set", { interface = if on then 1 else 0 })
     end, {
         id = "interface",
-        desc = "Меню, підказки, повідомлення й тексти в грі українською. Вимкни, щоб побачити оригінал.",
+        desc = "Menus, hints, messages and in-game texts in Ukrainian. Off shows the original.",
     }),
-    UI.choice("Субтитри", SUBTITLES, 3, function(_, index)
+    UI.choice("Subtitles", SUBTITLES, 3, function(_, index)
         vise.events.emit("ua_text.set", { subtitles = index - 1 })
     end, {
         id = "subtitles",
-        desc = "Мова субтитрів у діалогах. «Обидві мови» показує український рядок і оригінал під ним.",
+        desc = "Dialogue subtitles. Both shows the Ukrainian line with the original under it.",
     }),
-    UI.info("Позначити помилку", "F8"),
+    UI.info("Mark a wrong translation", "F8"),
 })
 
 vise.events.on("ua_text.state", function(state: any)
@@ -35,8 +37,8 @@ vise.events.on("ua_text.state", function(state: any)
     end
 end)
 
-UI.register("Українізатор", menu, {
-    desc = "Український переклад інтерфейсу та субтитрів. F8 — позначити неправильно перекладений рядок.",
+UI.register("Ukrainizer", menu, {
+    desc = "Ukrainian translation of the interface and subtitles. F8 marks a wrongly translated line.",
 })
 
 vise.events.emit("ua_text.get")
