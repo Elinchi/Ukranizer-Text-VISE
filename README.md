@@ -25,7 +25,7 @@
 
 1. **VISE** (завантажувач модів) — [звідси](https://github.com/letilav0/VISE/releases/latest), файл `VISE-Runner-Bundle-…-windows-x64.zip`.
 2. **Мод** — [звідси](../../releases/latest), файл `Ukrainizer-mod-….zip`.
-3. **Переклад** (`uk.bin`) — [з Google Drive](https://drive.google.com/file/d/1J5BraKn85balBJiQjFWeOSUoXxlzf8c9/view?usp=drivesdk).
+3. **Переклад** — файл `uk.bin` [з Google Drive](https://drive.google.com/file/d/1J5BraKn85balBJiQjFWeOSUoXxlzf8c9/view?usp=drivesdk).
 
 > Переклад лежить на Google Drive, а не тут, — щоб репозиторій не заблокували.
 
