@@ -25,7 +25,7 @@
 
 1. **VISE** (завантажувач модів) — [звідси](https://github.com/letilav0/VISE/releases/latest), файл `VISE-Runner-Bundle-…-windows-x64.zip`.
 2. **Мод** — [звідси](../../releases/latest), файл `Ukrainizer-mod-….zip`.
-3. **Переклад** — архів `uk.bin.zip` [з Google Drive](https://drive.google.com/file/d/1J5BraKn85balBJiQjFWeOSUoXxlzf8c9/view?usp=drivesdk).
+3. **Переклад** — файл `uk.bin` [з Google Drive](https://drive.google.com/file/d/1uJSK04rEFBkNUZxHO67awEwG6lqTaL-A/view?usp=drivesdk).
 
 > Переклад лежить на Google Drive, а не тут, — щоб репозиторій не заблокували.
 
@@ -35,7 +35,7 @@
 
 1. Скопіюй туди вміст архіву **VISE**.
 2. Скопіюй туди теки `plugins` і `scripts` з архіву **мода**.
-3. Розпакуй **`uk.bin`** з `uk.bin.zip` у теку `plugins`.
+3. Поклади **`uk.bin`** у теку `plugins`.
 
 Linux / Steam Deck: додай до запуску `WINEDLLOVERRIDES="xinput1_4=n,b"`.
 
